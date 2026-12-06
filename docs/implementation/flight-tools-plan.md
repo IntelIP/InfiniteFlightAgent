@@ -27,7 +27,7 @@ These are five read-only LangChain tools. Each is a thin wrapper over plain func
 
 | Tool | Inputs | AeroAPI call | Use case |
 | --- | --- | --- | --- |
-| `find_airport_departures` | `airport` (ICAO), `local_date`, `start_local`, `end_local` (≤ 3 h), optional `airline`, `destination`, `include_cargo=false` | `scheduled_departures` for future windows, `departures` for past ones. Widen the query by the expected taxi time, then keep only flights whose `scheduled_out` falls in the window | "Which flights leave Dulles between 10:00 and 10:15 PM?" |
+| `find_airport_departures` | `airport` (ICAO), `local_date`, `start_local`, `end_local` (≤ 24 h), optional `airline`, `destination`, `include_cargo=false`, `cursor` | Search each airport separately. Query one board with taxi padding and filter on `scheduled_out`. Coverage reports the local request, UTC query, pages and gaps. Continue `more_pages` with its cursor. For `already_departed`, query the missing interval with an end at or before now to use the past board. Disclose any remaining gaps, including `outside_window`. | "Which flights leave Dulles between 10:00 and 10:15 PM?" |
 | `find_route_flights` | `origin`, `destination`, `local_date` (or a span ≤ 3 days), optional `airline`, `include_cargo=false` | `/airports/{origin}/flights/to/{destination}?connection=nonstop` | "What real United flights go IAD→EWR on Saturday?" |
 | `get_flight_by_number` | `flight_number` (IATA or ICAO), optional `local_date`, `origin` | `/flights/{ident}?ident_type=designator` with a bounded date range | "Is UA2408 real, and where does it fly?" |
 | `refresh_flight_observation` | `fa_flight_id` from a prior result | `/flights/{fa_flight_id}` | Re-check gate, aircraft, and estimated times close to departure |
@@ -66,7 +66,7 @@ Each flight record includes:
   - A per-run limit on tool calls through `ToolCallLimitMiddleware`; the starting value is set from measured runs.
 - **Errors.**
   - 401 says "invalid key or endpoint above Personal tier".
-  - 429 returns `rate_limited` without retrying.
+  - A 429 returns `rate_limited` with the retry delay in seconds and records a process-wide cooldown. Integer `Retry-After` values are bounded to 1–300 seconds and the default is 60. The failed request is never retried. A subsequent uncached call waits if at most 60 seconds remain and otherwise returns the remaining delay immediately.
   - Network and malformed responses are classified. A failure never returns partial data as complete.
 - **The key.** Read from the `AEROAPI_KEY` environment variable and sent only as the `x-apikey` header. Never logged, returned, or written to agent memory.
 - **Storage.** Raw responses are not placed in the agent's shared memory or durable store until FlightAware's data-storage terms are confirmed. Tool results carry the normalized fields plus source references. Snapshots for briefings may keep normalized values with `observed_at` and `source_refs`.
