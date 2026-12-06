@@ -11,6 +11,10 @@ A running server reports its version at `/health`.
 
 ## [Unreleased]
 
+### Added
+
+- `open_conversations` lists outstanding approvals and open dispatcher conversations with their age and trip. [INT-531](https://linear.app/intelip/issue/INT-531/list-pending-approvals-and-open-conversations)
+
 ### Security
 
 - Hosted MCP requests require the configured owner's verified email. Browser requests with a foreign origin are denied before forwarding.

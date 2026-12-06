@@ -59,6 +59,7 @@ def test_mcp_client_lists_dispatcher_tools(server):
         "cancel_trip",
         "conversation_status",
         "list_saved_trips",
+        "open_conversations",
         "plan_flight",
         "trip_progress",
         "turn_status",

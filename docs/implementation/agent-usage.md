@@ -124,6 +124,7 @@ Remote MCP tools added for INT-416/417 and accepted live in production on v0.5.1
 | Tool | Use |
 | --- | --- |
 | `trip_progress(thread_id)` | Durable progress: the current/last turn (`queued`, `running`, `approval_required`, `reply`, `cancelled`, `deadline_exceeded`, `failed`, or `interrupted` after a restart), pending/cancelled approval and history, and each leg revision's stage (`awaiting_generation`, `generating`, `generated_awaiting_finalize`, `generation_uncertain`, `generation_failed`, `cancelled`, `plan_retained`, `briefing_ready`, `infeasible`), with `completed_legs`, `uncertain_generations` and a `next` instruction |
+| `open_conversations(limit=20)` | Lists pending approvals with trip, leg and waiting time, and open conversations with their trips and time since the last update. Each list is newest first and limited to 1–100 entries. `total_open` counts conversations before truncation. |
 | `cancel_trip(thread_id, reason?)` | Only when the user asks to stop. Records the request, signals a running turn and waits up to 25 seconds for it to reach a safe point. Returns `cancelled` (with `outcome` `stopped` or `completed` when the turn finished first) or `cancelling` while a Generate click is finishing |
 
 Cancellation withdraws the pending approval (`approve_dispatch` then returns `cancelled`) and
