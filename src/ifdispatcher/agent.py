@@ -91,8 +91,14 @@ def find_airport_departures(
     end_local: str,
     airline: str | None = None,
     destination: str | None = None,
+    cursor: str | None = None,
 ) -> dict:
-    """Airline flights leaving an airport's gates within a local time window (max 3 hours).
+    """Airline flights leaving an airport's gates within a local window of up to 24 hours.
+
+    Repeat the search for each airport in a multi-airport request. When coverage.complete
+    is false, continue with the returned cursor and combine the results, or tell the user
+    exactly which part is missing. Always disclose outside_window gaps. Never present a
+    partial list as complete.
 
     Args:
         airport: Airport ICAO code, e.g. KIAD.
@@ -101,6 +107,7 @@ def find_airport_departures(
         end_local: Window end, local 24h HH:MM.
         airline: Optional airline code (2-letter IATA or 3-letter ICAO).
         destination: Optional destination ICAO code to keep.
+        cursor: Optional continuation cursor. Keep all other search arguments the same.
     """
     return _safe(
         flights.find_airport_departures,
@@ -110,6 +117,7 @@ def find_airport_departures(
         end_local,
         airline,
         destination,
+        cursor=cursor,
     )
 
 

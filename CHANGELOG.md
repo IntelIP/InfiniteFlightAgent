@@ -11,6 +11,10 @@ A running server reports its version at `/health`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Departure searches now cover up to 24 hours per airport, report missing coverage and return a cursor for additional pages. AeroAPI rate limits report the cooldown before another request can run. [INT-475](https://linear.app/intelip/issue/INT-475/return-complete-multi-airport-departure-searches-and-handle)
+
 ### Security
 
 - Hosted MCP requests require the configured owner's verified email. Browser requests with a foreign origin are denied before forwarding.

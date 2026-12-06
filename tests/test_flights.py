@@ -1,5 +1,10 @@
 """AeroAPI normalization tests. AeroAPI responses here are SYNTHETIC (mocked _get)."""
 
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+
 from ifdispatcher import flights
 
 
@@ -64,3 +69,171 @@ def test_rate_limiter_waits_instead_of_exceeding(monkeypatch):
     flights._wait_for_rate_limit(3)  # would make 12 > 10
     assert slept and 50 <= slept[0] <= 51
     flights._recent.clear()
+
+
+@pytest.fixture
+def board(monkeypatch):
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 6, 12, tzinfo=timezone.utc).astimezone(tz)
+
+    calls = []
+    response = {"num_pages": 1}
+
+    def get(path, params=None):
+        if path == "/airports/KJFK":
+            return {"timezone": "America/New_York"}
+        calls.append((path, params))
+        return response
+
+    monkeypatch.setattr(flights, "datetime", FixedClock)
+    monkeypatch.setattr(flights, "_get", get)
+    return calls, response
+
+
+def test_full_day_departures(board):
+    calls, response = board
+    response["scheduled_departures"] = [{"scheduled_out": "2026-12-07T11:00:00Z"}]
+    result = flights.find_airport_departures("KJFK", "2026-12-07", "00:00", "00:00")
+    assert result["status"] == "ok"
+    assert len(result["data"]) == 1
+    assert result["coverage"] == {
+        "requested": {"start": "2026-12-07T00:00:00-05:00", "end": "2026-12-08T00:00:00-05:00"},
+        "queried": {"start": "2026-12-07T04:45:00Z", "end": "2026-12-08T06:00:00Z"},
+        "pages": 1,
+        "complete": True,
+        "missing": [],
+    }
+    assert calls[0][1]["max_pages"] == 3
+
+
+def test_unsupported_departure_windows_do_not_query_board(board):
+    calls, _ = board
+    result = flights.find_airport_departures("KJFK", "2026-12-09", "06:00", "09:00")
+    assert result["status"] == "unsupported_window"
+    assert result["coverage"]["queried"] is None
+    # The New York fall-back day spans 25 elapsed hours.
+    result = flights.find_airport_departures("KJFK", "2026-11-01", "00:00", "00:00")
+    assert result["missing_inputs"] == ["window must be 24 hours or less"]
+    assert calls == []
+
+
+@pytest.mark.parametrize("with_rows", [True, False])
+def test_partial_departures_and_cursor(board, with_rows):
+    from ifdispatcher.agent import find_airport_departures
+
+    calls, response = board
+    response.update(num_pages=3, links={"next": "/board?cursor=abc%2B123%3D&foo=1"})
+    if with_rows:
+        response["scheduled_departures"] = [
+            {"scheduled_out": "2026-12-07T14:10:00Z"},  # outside gate window
+            {"scheduled_out": "2026-12-07T12:00:00Z"},
+        ]
+    args = dict(airport="KJFK", local_date="2026-12-07", start_local="06:00", end_local="09:00")
+    result = find_airport_departures.invoke(args)
+    assert result["status"] == "partial"
+    assert len(result["data"]) == int(with_rows)
+    assert result["truncated"] is True
+    coverage = result["coverage"]
+    assert coverage["complete"] is False and coverage["pages"] == 3
+    assert coverage["missing"] == [
+        {
+            "reason": "more_pages",
+            "cursor": "abc+123=",
+            "last_returned_scheduled_out_utc": "2026-12-07T14:10:00Z" if with_rows else None,
+        }
+    ]
+    path = "/airports/KJFK/flights/scheduled_departures"
+    params = {
+        "type": "Airline",
+        "airline": None,
+        "start": "2026-12-07T10:45:00Z",
+        "end": "2026-12-07T15:00:00Z",
+        "max_pages": 3,
+    }
+    response.clear()
+    response.update(num_pages=1)
+    result = find_airport_departures.invoke({**args, "cursor": coverage["missing"][0]["cursor"]})
+    assert calls == [(path, params), (path, {**params, "cursor": "abc+123="})]
+    assert result["status"] == "no_flights" and result["coverage"]["complete"] is True
+
+
+@pytest.mark.parametrize(
+    ("day", "board_name", "query", "gap"),
+    [
+        ("2026-11-26", "departures", ("12:00", "15:00"), ("11:00", "12:00")),
+        ("2026-12-08", "scheduled_departures", ("10:45", "12:00"), ("12:00", "14:00")),
+    ],
+)
+def test_departures_clips_overlap(board, day, board_name, query, gap):
+    calls, _ = board
+    result = flights.find_airport_departures("KJFK", day, "06:00", "09:00")
+    assert result["status"] == "partial" and result["data"] == []
+    coverage = result["coverage"]
+    assert coverage["complete"] is False
+    assert coverage["missing"] == [
+        {
+            "reason": "outside_window",
+            "start": f"{day}T{gap[0]}:00Z",
+            "end": f"{day}T{gap[1]}:00Z",
+        }
+    ]
+    path, params = calls[0]
+    assert path.endswith("/" + board_name)
+    assert coverage["queried"] == {"start": params["start"], "end": params["end"]}
+    assert (params["start"], params["end"]) == tuple(f"{day}T{t}:00Z" for t in query)
+
+
+@pytest.mark.parametrize(
+    ("header", "delay"),
+    [
+        ("30", 30),
+        ("90", 90),
+        (None, 60),
+        ("bad", 60),
+        ("0", 1),
+        ("999", 300),
+    ],
+)
+def test_429_cooldown(monkeypatch, header, delay):
+    from ifdispatcher.agent import _safe
+
+    monkeypatch.setenv("IFD_PAID_OPERATIONS_ENABLED", "true")
+    monkeypatch.setenv("AEROAPI_KEY", "dummy")
+    monkeypatch.setattr(flights, "_cache", {})
+    monkeypatch.setattr(flights, "_recent", [])
+    monkeypatch.setattr(flights, "_cooldown_until", 0.0)
+    measured = {}
+    monkeypatch.setattr(flights, "event", lambda *args, **kwargs: measured)
+    clock = [1000.0]
+    sleeps = []
+    requests = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(429, headers={"Retry-After": header} if header else {})
+        return httpx.Response(200, json={"num_pages": 1})
+
+    monkeypatch.setattr(flights.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(flights.time, "sleep", sleep)
+    transport = httpx.MockTransport(respond)
+    path = "/airports/KJFK/flights/scheduled_departures"
+    message = f"rate_limited: AeroAPI rate limit; retry after {delay} s; no retry performed"
+    with pytest.raises(ValueError) as exc:
+        flights._get(path, transport=transport)
+    assert str(exc.value) == message
+    assert measured["outcome"] == "rate_limited"
+    assert len(requests) == 1 and not sleeps
+    result = _safe(flights._get, path, transport=transport)
+    if delay > 60:
+        assert result == {"status": "error", "error": message}
+        assert len(requests) == 1 and not sleeps
+    else:
+        assert result == {"num_pages": 1}
+        assert len(requests) == 2 and sleeps == [delay]

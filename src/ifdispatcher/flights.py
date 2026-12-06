@@ -6,6 +6,7 @@ simulator positions; a missing gate or aircraft stays "unavailable".
 """
 
 import json
+import math
 import os
 import re
 import time
@@ -13,6 +14,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -39,6 +41,7 @@ _cache: dict[str, tuple[float, dict]] = {}
 usage = {"requests": 0, "result_sets": 0, "cost_milliusd": 0, "cache_hits": 0}
 RATE_LIMIT = 10  # Personal tier: 10 result sets per minute
 _recent: list[tuple[float, int]] = []  # (monotonic time, result sets) in the last minute
+_cooldown_until = 0.0
 
 
 # Published list rates, checked 2026-11-01: flightaware.com/commercial/aeroapi/.
@@ -94,10 +97,22 @@ def _save_airport(path: str, data: dict) -> None:
         pass  # An optional metadata cache must not break flight research.
 
 
+def _rate_limited(seconds: int) -> ValueError:
+    return ValueError(
+        f"rate_limited: AeroAPI rate limit; retry after {seconds} s; no retry performed"
+    )
+
+
 def _wait_for_rate_limit(sets: int) -> None:
     """Pace calls under the per-minute result-set limit instead of failing with 429."""
     while True:
         now = time.monotonic()
+        remaining = _cooldown_until - now
+        if remaining > 60:
+            raise _rate_limited(math.ceil(remaining))
+        if remaining > 0:
+            time.sleep(remaining)
+            continue
         _recent[:] = [(t, n) for t, n in _recent if now - t < 60]
         if sum(n for _, n in _recent) + sets <= RATE_LIMIT or not _recent:
             return
@@ -124,6 +139,7 @@ def _api_key() -> str:
 
 
 def _get(path: str, params: dict | None = None, transport=None) -> dict:
+    global _cooldown_until
     query = {k: v for k, v in (params or {}).items() if v is not None}
     cache_key = path + "?" + "&".join(f"{k}={v}" for k, v in sorted(query.items()))
     hit = _cache.get(cache_key)
@@ -156,7 +172,13 @@ def _get(path: str, params: dict | None = None, transport=None) -> dict:
     if response.status_code == 401:
         raise ValueError("unauthorized: invalid key or endpoint above the Personal tier")
     if response.status_code == 429:
-        raise ValueError("rate_limited: AeroAPI rate limit; wait before retrying")
+        try:
+            seconds = max(1, min(300, int(response.headers.get("Retry-After", "60"))))
+        except ValueError:
+            seconds = 60
+        _cooldown_until = max(_cooldown_until, time.monotonic() + seconds)
+        measured.update(outcome="rate_limited")
+        raise _rate_limited(seconds)
     if response.status_code >= 400:
         raise ValueError(f"http_error: AeroAPI returned {response.status_code}")
     data = response.json()
@@ -347,8 +369,9 @@ def find_airport_departures(
     airline: str | None = None,
     destination: str | None = None,
     include_cargo: bool = False,
+    cursor: str | None = None,
 ) -> dict[str, Any]:
-    """Flights leaving the gate at `airport` between two local times (window <= 3 h)."""
+    """Flights leaving the gate at `airport` between two local times (window <= 24 h)."""
     airport = airport.upper()
     tz = ZoneInfo(airport_timezone(airport))
     day = date.fromisoformat(local_date)
@@ -360,29 +383,58 @@ def find_airport_departures(
     start, end = at(start_local), at(end_local)
     if end <= start:
         end += timedelta(days=1)
-    if end - start > timedelta(hours=3):
-        return _envelope("missing_input", missing_inputs=["window must be 3 hours or less"])
-    if not _clip(start, end):
-        return _envelope("unsupported_window", reason=OUTSIDE)
+    requested = {"start": start.isoformat(), "end": end.isoformat()}
+    unqueried = {"requested": requested, "queried": None, "pages": 0, "complete": False}
+    if end.astimezone(timezone.utc) - start.astimezone(timezone.utc) > timedelta(hours=24):
+        return _envelope(
+            "missing_input",
+            missing_inputs=["window must be 24 hours or less"],
+            coverage={**unqueried, "missing": [{"reason": "missing_input", **requested}]},
+        )
     # Boards filter on takeoff time; widen for taxi, then keep gate departures in the window.
+    window = _clip(start, end)
+    if not window:
+        return _envelope(
+            "unsupported_window",
+            reason=OUTSIDE,
+            coverage={
+                **unqueried,
+                "missing": [{"reason": "outside_window", "start": _iso(start), "end": _iso(end)}],
+            },
+        )
+    covered_start, covered_end = window
+    query_start, query_end = start - timedelta(minutes=15), end + timedelta(minutes=60)
+    missing = []
+    if covered_start > start:
+        query_start = covered_start
+        missing.append({"reason": "outside_window", "start": _iso(start), "end": _iso(query_start)})
+    if covered_end < end:
+        query_end = covered_end
+        missing.append({"reason": "outside_window", "start": _iso(query_end), "end": _iso(end)})
+    start, end = window
     future = end > datetime.now(timezone.utc)
     board = "scheduled_departures" if future else "departures"
     path = f"/airports/{airport}/flights/{board}"
     params = {
         "type": None if airline else "Airline",
         "airline": airline.upper() if airline and len(airline) == 3 else None,
-        "start": _iso(start - timedelta(minutes=15)),
-        "end": _iso(end + timedelta(minutes=60)),
+        "start": _iso(query_start),
+        "end": _iso(query_end),
         "max_pages": MAX_PAGES,
     }
     if params["airline"] is None:
         params["type"] = "Airline"
+    if cursor is not None:
+        params["cursor"] = cursor
     data = _get(path, params)
     observed = _iso(datetime.now(timezone.utc))
     rows = data.get(board, [])
     kept = []
+    latest = None
     for f in rows:
         out = _parse(f.get("scheduled_out"))
+        if out and (latest is None or out > latest):
+            latest = out
         dest = (f.get("destination") or {}).get("code_icao")
         if not out or not start <= out < end:
             continue
@@ -392,11 +444,27 @@ def find_airport_departures(
             kept.append(f)
     kept.sort(key=lambda f: f.get("scheduled_out") or "")
     flights = [normalize_flight(f, observed) for f in kept]
+    next_link = (data.get("links") or {}).get("next")
+    if next_link:
+        missing.append(
+            {
+                "reason": "more_pages",
+                "cursor": parse_qs(urlsplit(next_link).query).get("cursor", [None])[0],
+                "last_returned_scheduled_out_utc": _iso(latest) if latest else None,
+            }
+        )
     return _envelope(
-        "ok" if flights else "no_flights",
+        "partial" if missing else "ok" if flights else "no_flights",
         flights,
         [f"{SOURCE} GET {path} {params['start']}..{params['end']} (filtered on scheduled_out)"],
         truncated=bool(data.get("links")),
+        coverage={
+            "requested": requested,
+            "queried": {"start": params["start"], "end": params["end"]},
+            "pages": data.get("num_pages"),
+            "complete": not missing,
+            "missing": missing,
+        },
     )
 
 
