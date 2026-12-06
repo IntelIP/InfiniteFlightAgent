@@ -115,7 +115,7 @@ setting, resuming conversations, and MCP client setup.
 | Local SimBrief tools (stdio) | Retrieving, reading and estimating from existing SimBrief plans; no generation | [SimBrief tools](docs/implementation/simbrief-usage.md) |
 
 The remote MCP server exposes `plan_flight`, `approve_dispatch`, `turn_status`,
-`conversation_status`, `trip_progress`, `cancel_trip`, `list_saved_trips` and `browser_status`
+`conversation_status`, `open_conversations`, `trip_progress`, `cancel_trip`, `list_saved_trips` and `browser_status`
 ([tool reference](docs/implementation/agent-usage.md#deployed-mode-self-hosted-single-user)).
 It is built for ChatGPT, Claude and Codex as MCP clients; each client's own end-to-end journey
 has not yet passed acceptance, so treat client compatibility as unverified until it does.

@@ -15,6 +15,7 @@ import os
 import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime, timezone
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -367,6 +368,39 @@ def trip_progress(thread_id: str) -> dict:
     """
     state = _get_agent().get_state(_config(thread_id))
     return progress.snapshot(thread_id, state, _live(thread_id))
+
+
+@mcp.tool()
+def open_conversations(limit: int = 20) -> dict:
+    """Read-only list of pending approvals and open conversations. Makes no model or provider calls."""
+    now = datetime.now(timezone.utc)
+    limit = max(1, min(limit, 100))
+    approvals = []
+    conversations = []
+    for thread_id in progress.thread_ids():
+        try:
+            state = _get_agent().get_state(_config(thread_id))
+        except Exception:
+            record = progress.read(thread_id)
+            snapshot = None
+        else:
+            snapshot = progress.snapshot(thread_id, state, _live(thread_id))
+            record = snapshot["turn"]
+        approval, conversation = progress.open_entries(thread_id, record, snapshot, now)
+        if approval:
+            approvals.append(approval)
+        if conversation:
+            conversations.append(conversation)
+    approvals.sort(key=lambda item: item["waiting_since"], reverse=True)
+    conversations.sort(key=lambda item: item["updated_at"], reverse=True)
+    return {
+        "status": "ok",
+        "as_of": now.isoformat(),
+        "pending_approvals": approvals[:limit],
+        "open_conversations": conversations[:limit],
+        "total_open": len(conversations),
+        "limit": limit,
+    }
 
 
 @mcp.tool()

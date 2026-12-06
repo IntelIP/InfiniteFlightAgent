@@ -1,34 +1,34 @@
 {
   "schemaVersion": "ifd-live-acceptance/v1",
   "acceptance": "BUILD-04",
-  "recorded_at": "2026-11-21T04:27:59.596157+00:00",
+  "recorded_at": "2026-12-06T20:43:53.083368+00:00",
   "deployment": {
-    "commit": "4d7897d6396f853c55689658a67433a960a3abb3",
-    "worker_version": "163d3074-3fab-48cb-830f-b8316036a152"
+    "commit": "beb74217d837b3d8d70199862b832cd37127967a",
+    "worker_version": "a037b293-feca-4a1a-95a5-4cc6fdc7ae09"
   },
-  "integration_digest": "f7e211ba6456bb53ac6677eeecb75f29a35dee14500683cdd621e173c65db722",
+  "integration_digest": "ab21560edb2ed232170b8306c5459ffea403f38cb8de01eff5ea63527206ae5d",
   "outcomes": {
     "generation_through_mcp": {
       "passed": true,
-      "detail": "pr52-acceptance-20261121-042303 leg 1, pr52-acceptance-20261121-042303 leg 2"
+      "detail": "int475-531-20261206T203706Z leg 1, int475-531-20261206T203706Z leg 2"
     },
     "neo_response": {
       "passed": true,
-      "detail": "pr52-acceptance-20261121-042303 leg 1 (A20N), pr52-acceptance-20261121-042303 leg 2 (A20N)"
+      "detail": "int475-531-20261206T203706Z leg 1 (A20N), int475-531-20261206T203706Z leg 2 (A20N)"
     },
     "two_legs_retained": {
       "passed": true,
-      "detail": "pr52-acceptance-20261121-042303 legs 1 and 2"
+      "detail": "int475-531-20261206T203706Z legs 1 and 2"
     },
     "authentication_and_resumption": {
       "passed": true,
-      "detail": "approval wait, resume and signed-in generation: pr52-acceptance-20261121-042303"
+      "detail": "approval wait, resume and signed-in generation: int475-531-20261206T203706Z"
     }
   },
   "cases": [
     {
-      "thread": "pr52-live-20261121-042303",
-      "trip": "pr52-acceptance-20261121-042303",
+      "thread": "int475-531-acceptance-20261206T203706Z",
+      "trip": "int475-531-20261206T203706Z",
       "interrupts": 2,
       "resumes": 4,
       "legs": [
@@ -39,17 +39,17 @@
             "origin": "KIAD",
             "destination": "KEWR",
             "aircraft": "A20N",
-            "departure": "2026-11-22T14:00:00Z"
+            "departure": "2026-12-08T14:00:00Z"
           },
           "generation": {
             "status": "generated",
-            "clicked_at": "2026-11-21T04:24:48.263518+00:00",
+            "clicked_at": "2026-12-06T20:38:19.354924+00:00",
             "browser_session": true
           },
           "snapshot": {
-            "sha256": "cbb07d4eb9e2ce3bd7c542439832bb82e0ad17b83a1c2569283b0f788f792e9c",
-            "retrieved_at": "2026-11-21T04:25:05.609771+00:00",
-            "generated_at": "2026-11-21T04:24:48Z",
+            "sha256": "ed00a24cadaf749b02a672c9659a453a59311053655c5d7e65fee3bfbb0ac503",
+            "retrieved_at": "2026-12-06T20:38:34.171576+00:00",
+            "generated_at": "2026-12-06T20:38:20Z",
             "origin": "KIAD",
             "destination": "KEWR",
             "aircraft": "A20N",
@@ -63,17 +63,17 @@
             "origin": "KEWR",
             "destination": "KIAD",
             "aircraft": "A20N",
-            "departure": "2026-11-22T18:00:00Z"
+            "departure": "2026-12-08T18:00:00Z"
           },
           "generation": {
             "status": "generated",
-            "clicked_at": "2026-11-21T04:27:00.545197+00:00",
+            "clicked_at": "2026-12-06T20:39:38.096361+00:00",
             "browser_session": true
           },
           "snapshot": {
-            "sha256": "c6e264824e987c295aafc27e37f0da396f1d19922bff1ee502521a88bc4616eb",
-            "retrieved_at": "2026-11-21T04:27:15.649273+00:00",
-            "generated_at": "2026-11-21T04:27:01Z",
+            "sha256": "71cf1b107b1adc46f050ec1d0b06e37d50e44e50c16b80889a179188659c5a50",
+            "retrieved_at": "2026-12-06T20:39:53.103031+00:00",
+            "generated_at": "2026-12-06T20:39:39Z",
             "origin": "KEWR",
             "destination": "KIAD",
             "aircraft": "A20N",
