@@ -128,6 +128,53 @@ def read(thread_id: str) -> dict | None:
     return json.loads(raw) if raw else None
 
 
+def thread_ids() -> list[str]:
+    with core.open_store().connect() as db:
+        rows = db.execute(
+            "SELECT name FROM settings WHERE substr(name, 1, ?) = ? ORDER BY name",
+            (len(PREFIX), PREFIX),
+        ).fetchall()
+    return [name[len(PREFIX):] for (name,) in rows]
+
+
+def open_entries(
+    thread_id: str, record: dict, snapshot: dict | None, now: datetime
+) -> tuple[dict | None, dict | None]:
+    """Summarize one saved turn and its checkpoint at the caller's observation time."""
+    pending = snapshot["approval"]["pending"] if snapshot else None
+    state = snapshot["turn"]["status"] if snapshot else "unreadable"
+    if record.get("status") == "cancelled" or (pending and pending["status"] == "cancelled"):
+        return None, None
+    trips = snapshot["trips"] if snapshot else []
+    legs = [leg for trip in trips for leg in trip["legs"]]
+    if state == "reply" and not pending and legs and all(leg["completed"] for leg in legs):
+        return None, None
+
+    def age(timestamp):
+        return max(0, int((now - datetime.fromisoformat(timestamp)).total_seconds()))
+
+    updated = record["updated_at"]
+    conversation = {
+        "thread_id": thread_id,
+        "state": state,
+        "updated_at": updated,
+        "age_seconds": age(updated),
+        "trips": [trip["trip"] for trip in trips],
+        "next": snapshot["next"] if snapshot else "Retry trip_progress to read this checkpoint.",
+    }
+    approval = None
+    if pending and pending["status"] == "pending":
+        since = record["finished_at"] if record.get("status") == "approval_required" else updated
+        approval = {
+            "thread_id": thread_id,
+            "action": pending["action"],
+            **{key: pending["inputs"].get(key) for key in ("trip", "leg", "revision")},
+            "waiting_since": since,
+            "age_seconds": age(since),
+        }
+    return approval, conversation
+
+
 def start_turn(thread_id: str, action: str) -> dict:
     deadline = turn_deadline_seconds()
 
