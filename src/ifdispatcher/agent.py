@@ -96,9 +96,10 @@ def find_airport_departures(
     """Airline flights leaving an airport's gates within a local window of up to 24 hours.
 
     Repeat the search for each airport in a multi-airport request. When coverage.complete
-    is false, continue with the returned cursor and combine the results, or tell the user
-    exactly which part is missing. Always disclose outside_window gaps. Never present a
-    partial list as complete.
+    is false, continue more_pages with the returned cursor. For already_departed, make a
+    second call ending at or before now to query the past departures board. Combine the
+    results or tell the user exactly which part is missing. Always disclose outside_window
+    gaps. Never present a partial list as complete.
 
     Args:
         airport: Airport ICAO code, e.g. KIAD.

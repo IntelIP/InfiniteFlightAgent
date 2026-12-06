@@ -410,9 +410,13 @@ def find_airport_departures(
         missing.append({"reason": "outside_window", "start": _iso(start), "end": _iso(query_start)})
     if covered_end < end:
         query_end = covered_end
-        missing.append({"reason": "outside_window", "start": _iso(query_end), "end": _iso(end)})
+        gap_start = max(start, query_end - timedelta(minutes=60))
+        missing.append({"reason": "outside_window", "start": _iso(gap_start), "end": _iso(end)})
+    now = datetime.now(timezone.utc)
+    future = covered_end > now
+    if future and start < now:
+        missing.append({"reason": "already_departed", "start": _iso(start), "end": _iso(now)})
     start, end = window
-    future = end > datetime.now(timezone.utc)
     board = "scheduled_departures" if future else "departures"
     path = f"/airports/{airport}/flights/{board}"
     params = {

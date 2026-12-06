@@ -119,6 +119,32 @@ def test_unsupported_departure_windows_do_not_query_board(board):
     assert calls == []
 
 
+def test_departure_window_spanning_now(board):
+    calls, _ = board
+    result = flights.find_airport_departures("KJFK", "2026-12-06", "00:00", "00:00")
+    assert result["status"] == "partial"
+    assert result["coverage"]["complete"] is False
+    assert result["coverage"]["missing"] == [
+        {
+            "reason": "already_departed",
+            "start": "2026-12-06T05:00:00Z",
+            "end": "2026-12-06T12:00:00Z",
+        }
+    ]
+    past = flights.find_airport_departures("KJFK", "2026-12-06", "00:00", "07:00")
+    assert past["status"] == "no_flights" and past["coverage"]["complete"]
+    assert [path for path, _ in calls] == [
+        "/airports/KJFK/flights/scheduled_departures",
+        "/airports/KJFK/flights/departures",
+    ]
+
+
+def test_future_departure_window_without_departed_gap(board):
+    result = flights.find_airport_departures("KJFK", "2026-12-06", "07:05", "09:00")
+    assert result["status"] == "no_flights"
+    assert result["coverage"]["complete"] and result["coverage"]["missing"] == []
+
+
 @pytest.mark.parametrize("with_rows", [True, False])
 def test_partial_departures_and_cursor(board, with_rows):
     from ifdispatcher.agent import find_airport_departures
@@ -160,15 +186,16 @@ def test_partial_departures_and_cursor(board, with_rows):
 
 
 @pytest.mark.parametrize(
-    ("day", "board_name", "query", "gap"),
+    ("day", "local_start", "board_name", "query", "gap"),
     [
-        ("2026-11-26", "departures", ("12:00", "15:00"), ("11:00", "12:00")),
-        ("2026-12-08", "scheduled_departures", ("10:45", "12:00"), ("12:00", "14:00")),
+        ("2026-11-26", "06:00", "departures", ("12:00", "15:00"), ("11:00", "12:00")),
+        ("2026-12-08", "05:00", "scheduled_departures", ("09:45", "12:00"), ("11:00", "14:00")),
+        ("2026-12-08", "06:30", "scheduled_departures", ("11:15", "12:00"), ("11:30", "14:00")),
     ],
 )
-def test_departures_clips_overlap(board, day, board_name, query, gap):
+def test_departures_clips_overlap(board, day, local_start, board_name, query, gap):
     calls, _ = board
-    result = flights.find_airport_departures("KJFK", day, "06:00", "09:00")
+    result = flights.find_airport_departures("KJFK", day, local_start, "09:00")
     assert result["status"] == "partial" and result["data"] == []
     coverage = result["coverage"]
     assert coverage["complete"] is False
