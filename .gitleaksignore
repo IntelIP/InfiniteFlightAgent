@@ -1,0 +1,4 @@
+# False positive: planning prose in the initial commit.
+# The matching line is no longer on main.
+# Approved by Hudson 2026-12-05.
+c7aee5ab8e1e426fa5fc8a0f64969022b3b053cf:docs/backlog.md:generic-api-key:38
