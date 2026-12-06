@@ -2,6 +2,8 @@ name: Dead code
 # Managed by CodexSkills bootstrap-code-quality.py
 on:
   pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -14,4 +16,4 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: bash scripts/check-dead-code.sh
         env:
-          QUALITY_BASE_REF: origin/${{ github.base_ref }}
+          QUALITY_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '' }}
