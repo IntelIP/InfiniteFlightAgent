@@ -27,6 +27,13 @@ from starlette.responses import JSONResponse
 from ifdispatcher import __version__
 from ifdispatcher.config import export_tracing_settings, paid_operations_enabled, setting
 from ifdispatcher import observability, operations, progress, simbrief_browser
+from ifdispatcher.siwc import PLAN_LIMIT_NEXT, PLAN_LIMIT_REASON, is_plan_usage_limit
+
+PLAN_LIMIT_DETAILS = {
+    "reason_code": "chatgpt_plan_usage_limit",
+    "reason": PLAN_LIMIT_REASON,
+    "next": PLAN_LIMIT_NEXT,
+}
 
 TOKEN_HEADER = "x-ifd-internal-token"
 WAIT_SECONDS = 25
@@ -190,7 +197,18 @@ def _invoke(payload, thread_id: str, run_id: str, begin) -> dict[str, Any]:
     try:
         with simbrief_browser.session_scope():
             begin()  # the root run starts now, so its trace link is no longer dead
-            result = agent.invoke(payload, config=config, version="v2")
+            try:
+                result = agent.invoke(payload, config=config, version="v2")
+            except Exception as exc:
+                if not is_plan_usage_limit(exc):
+                    raise
+                return {
+                    "status": "paused",
+                    "thread_id": thread_id,
+                    "run_id": run_id,
+                    "trace": observability.trace_link(run_id),
+                    **PLAN_LIMIT_DETAILS,
+                }
         response = _turn(result, thread_id, seen)
         signals = observability.summarize(result.value["messages"], seen)
         if result.interrupts:
@@ -273,7 +291,7 @@ async def plan_flight(message: str, thread_id: str | None = None) -> dict[str, A
     of the same trip. Relay the reply to the user as written. If the status is
     approval_required, show any "briefings" (legs already finished) and then the summary, and ask
     the user before calling approve_dispatch. If the status is running, call turn_status with the
-    thread_id until it returns the reply.
+    thread_id until it returns the reply. If paused, show the reason and next step to the user.
     """
     thread_id = thread_id or f"trip-{uuid.uuid4().hex[:10]}"
     payload = {"messages": [{"role": "user", "content": message}]}
@@ -339,6 +357,13 @@ async def turn_status(thread_id: str) -> dict[str, Any]:
     if thread_id not in _turns:
         turn = progress.turn_view(record, live=False)
         if turn:
+            if turn["status"] == "paused":
+                return {
+                    "status": "paused",
+                    "thread_id": thread_id,
+                    **_identity(thread_id, record),
+                    **PLAN_LIMIT_DETAILS,
+                }
             return {
                 "status": turn["status"],
                 "thread_id": thread_id,

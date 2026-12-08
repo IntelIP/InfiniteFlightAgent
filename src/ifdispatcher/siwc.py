@@ -10,6 +10,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -23,6 +24,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import httpx
 import jwt
 from langchain_openai import ChatOpenAI
+from openai import APIStatusError
 from openai.types.responses import ResponseFunctionCallArgumentsDeltaEvent
 from pydantic import model_validator
 
@@ -34,6 +36,8 @@ TOKEN = ISSUER + "/api/accounts/oauth/token"
 RESOURCE = "https://api.openai.com/v1"
 SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
 PLAN_SCOPE = "chatgpt.tokens.use.direct"
+PLAN_LIMIT_REASON = "The trip is paused because the ChatGPT plan hit its usage limit."
+PLAN_LIMIT_NEXT = "Completed legs are kept. Try again after the plan's usage limit resets."
 AGENT_NAME = "Infinite Flight Dispatcher"
 CONFIG = Path.home() / ".config" / "InfiniteFlightDispatcher"
 CREDENTIALS = CONFIG / "siwc.json"
@@ -346,6 +350,35 @@ class _ArgumentsFromDone:
         async for event in self._stream:
             for item in _with_missing_delta(event, streamed):
                 yield item
+
+
+def is_plan_usage_limit(exc: BaseException) -> bool:
+    """Recognize the plan cap, including when LangChain wraps the SDK exception."""
+    seen = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, APIStatusError):
+            if current.status_code in (401, 403):
+                return False
+            body = current.body
+            if isinstance(body, dict):
+                body = body.get("error", body)
+            detail = body if isinstance(body, dict) else {}
+            codes = (current.code, current.type, detail.get("code"), detail.get("type"))
+            if "usage_limit_reached" in codes:
+                return True
+            message = detail.get("message") or current.message
+            if isinstance(message, str) and re.search(
+                r"\busage_limit_reached\b|^usage limit[.!]?$"
+                r"|\busage limit (?:has been |was |is )?(?:reached|exceeded|exhausted)\b"
+                r"|\b(?:hit|reached|exceeded|exhausted) (?:[\w’'-]+ )*usage limit\b",
+                message,
+                re.IGNORECASE,
+            ):
+                return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 class ChatGPTPlanModel(ChatOpenAI):
