@@ -2,7 +2,7 @@
 // /health to one Cloudflare Container running the Python MCP server. A daily
 // cron asks the container to refresh the SimBrief login.
 import { DurableObject } from "cloudflare:workers";
-import { checkAccess, checkOrigin, toolCallLog } from "./auth.ts";
+import { checkAccess, checkOrigin } from "./auth.ts";
 
 const CONTAINER_NAME = "dispatcher";
 const CONTAINER_PORT = 8080;
@@ -148,7 +148,6 @@ export default {
     headers.delete("cookie");
     headers.set(INTERNAL_TOKEN_HEADER, env.IFD_INTERNAL_TOKEN);
     headers.set("x-ifd-access-identity", access.identity);
-    for (const line of await toolCallLog(request, access.identity)) console.log(line);
 
     try {
       return await env.DISPATCHER.getByName(CONTAINER_NAME).fetch(new Request(request, { headers }));
