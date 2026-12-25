@@ -87,7 +87,12 @@ export async function toolCallLog(request: Request, identity: string): Promise<s
   const body: unknown = await request.clone().json().catch(() => null);
   return (Array.isArray(body) ? body : [body])
     .filter((message) => message?.method === "tools/call")
-    .map((message) =>
-      JSON.stringify({ event: "tool_call", tool: String(message.params?.name).slice(0, 100), by: identity }),
-    );
+    .map((message) => {
+      const name: unknown = message.params?.name;
+      return JSON.stringify({
+        event: "tool_call",
+        tool: typeof name === "string" ? name.slice(0, 100) : "invalid",
+        by: identity,
+      });
+    });
 }

@@ -68,5 +68,10 @@ test("the log names the caller and the tool, never the arguments", async () => {
   assert.equal(request.bodyUsed, false);
   for (const body of ["not json", "null", "[null]", '{"method":"tools/call"}'])
     assert.ok((await toolCallLog(post(body), "owner@example.com")).length <= 1);
+  for (const name of [{ toString: 1 }, ["some text"], null])
+    assert.deepEqual(
+      await toolCallLog(post(JSON.stringify({ method: "tools/call", params: { name } })), "owner@example.com"),
+      ['{"event":"tool_call","tool":"invalid","by":"owner@example.com"}'],
+    );
   assert.deepEqual(await toolCallLog(new Request("https://x/mcp"), "owner@example.com"), []);
 });
