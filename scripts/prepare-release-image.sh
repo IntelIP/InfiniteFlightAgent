@@ -17,6 +17,8 @@ from pathlib import Path
 config = tomllib.loads(Path("wrangler.toml").read_text())
 container, = config["containers"]
 container["images"]["base"] = {"image": sys.argv[1]}
+# The service answers only on its custom domain behind Cloudflare Access, never on workers.dev.
+config["workers_dev"] = False
 Path(".ci-release.json").write_text(json.dumps(config))
 PY
 mkdir -p "$RUNNER_TEMP/evidence"
