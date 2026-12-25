@@ -1,7 +1,7 @@
 // Auth gate unit tests (Node's built-in runner; token verification is injected).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkAccess, checkOrigin, normalizeTeamDomain } from "../src/auth.ts";
+import { checkAccess, checkOrigin, normalizeTeamDomain, toolCallLog } from "../src/auth.ts";
 
 const settings = { teamDomain: "team.cloudflareaccess.com", audience: "aud-123", allowedEmail: "owner@example.com" };
 
@@ -68,4 +68,17 @@ test("accepts native or same-origin requests and rejects foreign or opaque origi
     const req = new Request(url, { method: "POST", headers });
     assert.equal(checkOrigin(req), origin === null || origin === new URL(url).origin);
   }
+});
+
+test("the log names the caller and the tool, never the arguments", async () => {
+  const post = (body) => new Request("https://x/mcp", { method: "POST", body });
+  const call = { method: "tools/call", params: { name: "plan_flight", arguments: { from: "secret" } } };
+  const request = post(JSON.stringify([call, { method: "tools/list" }]));
+  assert.deepEqual(await toolCallLog(request, "owner@example.com"), [
+    '{"event":"tool_call","tool":"plan_flight","by":"owner@example.com"}',
+  ]);
+  assert.equal(request.bodyUsed, false);
+  for (const body of ["not json", "null", "[null]", '{"method":"tools/call"}'])
+    assert.ok((await toolCallLog(post(body), "owner@example.com")).length <= 1);
+  assert.deepEqual(await toolCallLog(new Request("https://x/mcp"), "owner@example.com"), []);
 });

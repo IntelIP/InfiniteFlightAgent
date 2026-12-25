@@ -21,6 +21,7 @@ A running server reports its version at `/health`.
 
 ### Security
 
+- The Worker logs the verified caller and the tool name of every tool call, without arguments.
 - The Worker no longer answers on a `workers.dev` address, only on a custom domain behind Cloudflare Access. Set one up before upgrading.
 - Hosted MCP requests require the configured owner's verified email. Browser requests with a foreign origin are denied before forwarding.
 - Paid operations now have a persistent emergency stop. AeroAPI requests reserve result pages against an operator-configured UTC daily allowance before contacting the provider. Cached reads remain available.

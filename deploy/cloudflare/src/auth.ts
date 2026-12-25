@@ -84,3 +84,14 @@ export function checkOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   return origin === null || origin === new URL(request.url).origin;
 }
+
+/** One log line for each tool a request calls, naming the verified caller. Arguments are left out. */
+export async function toolCallLog(request: Request, identity: string): Promise<string[]> {
+  if (request.method !== "POST") return [];
+  const body: unknown = await request.clone().json().catch(() => null);
+  return (Array.isArray(body) ? body : [body])
+    .filter((message) => message?.method === "tools/call")
+    .map((message) =>
+      JSON.stringify({ event: "tool_call", tool: String(message.params?.name).slice(0, 100), by: identity }),
+    );
+}
