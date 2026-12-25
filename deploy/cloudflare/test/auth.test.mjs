@@ -1,7 +1,7 @@
 // Auth gate unit tests (Node's built-in runner; token verification is injected).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkAccess, normalizeTeamDomain } from "../src/auth.ts";
+import { checkAccess, normalizeTeamDomain, toolCallLog } from "../src/auth.ts";
 
 const settings = { teamDomain: "team.cloudflareaccess.com", audience: "aud-123", allowedEmail: "" };
 
@@ -56,4 +56,17 @@ test("normalizes team domains and rejects unusable values", () => {
   assert.equal(normalizeTeamDomain("http://team.cloudflareaccess.com"), null);
   assert.equal(normalizeTeamDomain("https://team.cloudflareaccess.com/path"), null);
   assert.equal(normalizeTeamDomain(""), null);
+});
+
+test("the log names the caller and the tool, never the arguments", async () => {
+  const post = (body) => new Request("https://x/mcp", { method: "POST", body });
+  const call = { method: "tools/call", params: { name: "plan_flight", arguments: { from: "secret" } } };
+  const request = post(JSON.stringify([call, { method: "tools/list" }]));
+  assert.deepEqual(await toolCallLog(request, "owner@example.com"), [
+    '{"event":"tool_call","tool":"plan_flight","by":"owner@example.com"}',
+  ]);
+  assert.equal(request.bodyUsed, false);
+  for (const body of ["not json", "null", "[null]", '{"method":"tools/call"}'])
+    assert.ok((await toolCallLog(post(body), "owner@example.com")).length <= 1);
+  assert.deepEqual(await toolCallLog(new Request("https://x/mcp"), "owner@example.com"), []);
 });

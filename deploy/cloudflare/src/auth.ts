@@ -80,3 +80,14 @@ export async function checkAccess(
   if (!identity) return deny(403, "Access token has no identity");
   return { ok: true, identity };
 }
+
+/** One log line for each tool a request calls, naming the verified caller. Arguments are left out. */
+export async function toolCallLog(request: Request, identity: string): Promise<string[]> {
+  if (request.method !== "POST") return [];
+  const body: unknown = await request.clone().json().catch(() => null);
+  return (Array.isArray(body) ? body : [body])
+    .filter((message) => message?.method === "tools/call")
+    .map((message) =>
+      JSON.stringify({ event: "tool_call", tool: String(message.params?.name).slice(0, 100), by: identity }),
+    );
+}
