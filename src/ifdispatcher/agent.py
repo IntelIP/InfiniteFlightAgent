@@ -28,7 +28,7 @@ from langgraph.types import Command
 
 from ifdispatcher import flights, observability, operations, thrust, workflow
 from ifdispatcher.config import data_dir, export_tracing_settings, setting
-from ifdispatcher.siwc import chatgpt_model
+from ifdispatcher.siwc import PLAN_LIMIT_REASON, chatgpt_model, is_plan_usage_limit
 from ifdispatcher.browser_middleware import BrowserBudgetMiddleware
 from ifdispatcher.progress import TurnControlMiddleware
 from ifdispatcher.browser_budget import BrowserLimit
@@ -684,7 +684,13 @@ def main() -> None:
         while True:
             seen = message_ids(agent.get_state(config))
             with workflow.simbrief_browser.session_scope():
-                result = agent.invoke(payload, config=config, version="v2")
+                try:
+                    result = agent.invoke(payload, config=config, version="v2")
+                except Exception as exc:
+                    if not is_plan_usage_limit(exc):
+                        raise
+                    print("\ndispatcher>", PLAN_LIMIT_REASON)
+                    break
             if result.interrupts:
                 for briefing in new_briefings(result.value["messages"], seen):
                     print("\ndispatcher>", briefing)
